@@ -20,7 +20,11 @@ if [[ -z "$requested_version" || "$requested_version" == "latest" ]]; then
         curl_headers+=(-H "Authorization: Bearer ${INPUT_TOKEN}")
     fi
     release_json="$(curl -fsSL "${curl_headers[@]}" "$api_url")"
-    tag="$(printf '%s\n' "$release_json" | sed -nE 's/^[[:space:]]*"tag_name"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' | head -n 1)"
+    if command -v jq >/dev/null 2>&1; then
+        tag="$(printf '%s\n' "$release_json" | jq -r '.tag_name // empty')"
+    else
+        tag="$(printf '%s\n' "$release_json" | sed -nE 's/.*"tag_name"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' | head -n 1)"
+    fi
     if [[ -z "$tag" ]]; then
         echo "::error::Failed to resolve latest release tag from ${api_url}" >&2
         exit 1
