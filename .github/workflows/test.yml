@@ -30,7 +30,7 @@ jobs:
 
           [[targets]]
           id = "json"
-          format = "icu_v2_json"
+          format = "icu_v2"
           output = "build/json"
           EOF
           printf 'hello = Hello from project one\n' > /tmp/p1/locales/en/main.mf2
@@ -46,7 +46,7 @@ jobs:
 
           [[targets]]
           id = "json"
-          format = "icu_v2_json"
+          format = "icu_v2"
           output = "build/json"
           EOF
           printf 'goodbye = Goodbye from project two\n' > /tmp/p2/locales/en/main.mf2
