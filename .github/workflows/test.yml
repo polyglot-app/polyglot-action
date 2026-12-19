@@ -1,0 +1,80 @@
+name: Test Action
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Self-test composite action
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Scaffold two sample projects
+        run: |
+          mkdir -p /tmp/p1/locales/en /tmp/p2/locales/en
+          cat > /tmp/p1/polyglot.toml <<'EOF'
+          version = 1
+
+          [project]
+          name = "Sample One"
+          source_locale = "en"
+          source_format = "icu_v2"
+          source_dir = "locales"
+
+          [[targets]]
+          id = "json"
+          format = "icu_v2_json"
+          output = "build/json"
+          EOF
+          printf 'hello = Hello from project one\n' > /tmp/p1/locales/en/main.mf2
+
+          cat > /tmp/p2/polyglot.toml <<'EOF'
+          version = 1
+
+          [project]
+          name = "Sample Two"
+          source_locale = "en"
+          source_format = "icu_v2"
+          source_dir = "locales"
+
+          [[targets]]
+          id = "json"
+          format = "icu_v2_json"
+          output = "build/json"
+          EOF
+          printf 'goodbye = Goodbye from project two\n' > /tmp/p2/locales/en/main.mf2
+
+      - name: Run polyglot-action (check across multiple directories)
+        id: check
+        uses: ./
+        with:
+          command: check
+          working-directory: |
+            /tmp/p1
+            /tmp/p2
+
+      - name: Run polyglot-action (build across multiple directories)
+        id: build
+        uses: ./
+        with:
+          command: build
+          working-directory: |
+            /tmp/p1
+            /tmp/p2
+
+      - name: Verify outputs and PATH
+        run: |
+          echo "Resolved version: ${{ steps.build.outputs.version }}"
+          echo "Binary path: ${{ steps.build.outputs.bin-path }}"
+          test -n "${{ steps.build.outputs.version }}"
+          test -x "${{ steps.build.outputs.bin-path }}"
+          polyglot --version
+          test -f /tmp/p1/build/json/en.json
+          test -f /tmp/p2/build/json/en.json

@@ -1,0 +1,54 @@
+name: "Polyglot CLI"
+description: "Compile or check ICU MessageFormat v2 and Project Fluent translations using the Polyglot CLI"
+author: "Polyglot"
+branding:
+  icon: "globe"
+  color: "green"
+
+inputs:
+  version:
+    description: "Polyglot release version to download (e.g. '0.4.0', 'v0.4.0', or 'latest')"
+    required: false
+    default: "latest"
+  working-directory:
+    description: "Directory (or newline-separated list of directories) containing polyglot.toml"
+    required: false
+    default: "."
+  command:
+    description: "CLI command to run: 'build', 'check', or 'none' (install CLI on PATH only)"
+    required: false
+    default: "build"
+  target:
+    description: "Optional target ID filter passed via --target"
+    required: false
+    default: ""
+  strict:
+    description: "Fail if any compiler warning is emitted (--strict)"
+    required: false
+    default: "false"
+  token:
+    description: "GitHub token used to resolve the latest release tag (avoids API rate limits)"
+    required: false
+    default: "${{ github.token }}"
+
+outputs:
+  version:
+    description: "Resolved Polyglot CLI version (without leading 'v')"
+    value: ${{ steps.run.outputs.version }}
+  bin-path:
+    description: "Absolute path to the installed polyglot binary"
+    value: ${{ steps.run.outputs.bin-path }}
+
+runs:
+  using: "composite"
+  steps:
+    - id: run
+      shell: bash
+      env:
+        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_WORKING_DIRECTORY: ${{ inputs.working-directory }}
+        INPUT_COMMAND: ${{ inputs.command }}
+        INPUT_TARGET: ${{ inputs.target }}
+        INPUT_STRICT: ${{ inputs.strict }}
+        INPUT_TOKEN: ${{ inputs.token }}
+      run: "${{ github.action_path }}/scripts/run.sh"
