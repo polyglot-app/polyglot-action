@@ -2,70 +2,86 @@
 set -euo pipefail
 
 REPO="${POLYGLOT_RELEASE_REPO:-polyglot-app/polyglot}"
+CRATE_NAME="${POLYGLOT_CRATE_NAME:-polyglot-cli}"
 OS="$(uname -s)"
 ARCH="$(uname -m)"
-
-if [[ "$OS" != "Linux" || ( "$ARCH" != "x86_64" && "$ARCH" != "amd64" ) ]]; then
-    echo "::error::polyglot-action currently supports Linux x86_64 runners (detected ${OS}/${ARCH})." >&2
-    exit 1
-fi
 
 requested_version="${INPUT_VERSION:-latest}"
 requested_version="$(printf '%s' "$requested_version" | tr -d '[:space:]')"
 
 if [[ -z "$requested_version" || "$requested_version" == "latest" ]]; then
-    api_url="https://api.github.com/repos/${REPO}/releases/latest"
-    curl_headers=(-H "Accept: application/vnd.github+json" -H "User-Agent: polyglot-action")
-    if [[ -n "${INPUT_TOKEN:-}" ]]; then
-        curl_headers+=(-H "Authorization: Bearer ${INPUT_TOKEN}")
-    fi
-    release_json="$(curl -fsSL "${curl_headers[@]}" "$api_url")"
+    api_url="https://crates.io/api/v1/crates/${CRATE_NAME}"
+    crate_json="$(curl -fsSL -H "User-Agent: polyglot-action (https://github.com/polyglot-app/polyglot-action)" "$api_url")"
     if command -v jq >/dev/null 2>&1; then
-        tag="$(printf '%s\n' "$release_json" | jq -r '.tag_name // empty')"
+        version="$(printf '%s\n' "$crate_json" | jq -r '.crate.max_stable_version // .crate.max_version // .crate.newest_version // empty')"
     else
-        tag="$(printf '%s\n' "$release_json" | sed -nE 's/.*"tag_name"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' | head -n 1)"
+        version="$(printf '%s\n' "$crate_json" | sed -nE 's/.*"max_stable_version"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' | head -n 1)"
+        if [[ -z "$version" ]]; then
+            version="$(printf '%s\n' "$crate_json" | sed -nE 's/.*"max_version"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' | head -n 1)"
+        fi
     fi
-    if [[ -z "$tag" ]]; then
-        echo "::error::Failed to resolve latest release tag from ${api_url}" >&2
+    if [[ -z "$version" ]]; then
+        echo "::error::Failed to resolve latest ${CRATE_NAME} version from ${api_url}" >&2
         exit 1
     fi
 else
-    tag="v${requested_version#v}"
+    version="${requested_version#v}"
 fi
 
-version="${tag#v}"
-asset_name="polyglot-cli-${version}-linux-x86_64-ce"
-base_url="https://github.com/${REPO}/releases/download/${tag}"
+tag="v${version}"
+install_dir="${INPUT_INSTALL_DIR:-${RUNNER_TEMP:-/tmp}/polyglot-cli-${version}}"
+bin_dir="${install_dir}/bin"
+case "$OS" in
+    MINGW*|MSYS*|CYGWIN*) bin_name="polyglot.exe" ;;
+    *) bin_name="polyglot" ;;
+esac
+bin_path="${bin_dir}/${bin_name}"
+mkdir -p "$bin_dir"
 
-install_dir="${RUNNER_TEMP:-/tmp}/polyglot-cli-${version}"
-bin_path="${install_dir}/polyglot"
-mkdir -p "$install_dir"
-
-if [[ ! -x "$bin_path" ]]; then
-    echo "Downloading ${asset_name} (${tag})..."
-    curl -fsSL "${base_url}/${asset_name}" -o "${install_dir}/${asset_name}"
-
-    if curl -fsSL "${base_url}/SHA256SUMS.txt" -o "${install_dir}/SHA256SUMS.txt" 2>/dev/null; then
-        expected_hash="$(awk -v name="$asset_name" '$2 == name { print $1; exit }' "${install_dir}/SHA256SUMS.txt")"
-        if [[ -n "$expected_hash" ]]; then
-            actual_hash="$(sha256sum "${install_dir}/${asset_name}" | awk '{print $1}')"
-            if [[ "$actual_hash" != "$expected_hash" ]]; then
-                echo "::error::SHA-256 mismatch for ${asset_name}: expected ${expected_hash}, got ${actual_hash}" >&2
-                rm -f "${install_dir}/${asset_name}"
-                exit 1
+if [[ -x "$bin_path" ]]; then
+    echo "Reusing cached Polyglot CLI ${tag} at ${bin_path}."
+else
+    # Fast path: download prebuilt Linux x86_64 binary from GitHub Releases when available.
+    if [[ "$OS" == "Linux" && ( "$ARCH" == "x86_64" || "$ARCH" == "amd64" ) ]]; then
+        asset_name="polyglot-cli-${version}-linux-x86_64-ce"
+        base_url="https://github.com/${REPO}/releases/download/${tag}"
+        tmp_asset="${install_dir}/${asset_name}"
+        echo "Checking GitHub Releases for prebuilt ${asset_name} (${tag})..."
+        if curl -fsSL "${base_url}/${asset_name}" -o "$tmp_asset" 2>/dev/null; then
+            if curl -fsSL "${base_url}/SHA256SUMS.txt" -o "${install_dir}/SHA256SUMS.txt" 2>/dev/null; then
+                expected_hash="$(awk -v name="$asset_name" '$2 == name { print $1; exit }' "${install_dir}/SHA256SUMS.txt")"
+                if [[ -n "$expected_hash" ]]; then
+                    actual_hash="$(sha256sum "$tmp_asset" | awk '{print $1}')"
+                    if [[ "$actual_hash" != "$expected_hash" ]]; then
+                        echo "::error::SHA-256 mismatch for ${asset_name}: expected ${expected_hash}, got ${actual_hash}" >&2
+                        rm -f "$tmp_asset"
+                        exit 1
+                    fi
+                    echo "Verified SHA-256 checksum for ${asset_name}."
+                fi
             fi
-            echo "Verified SHA-256 checksum for ${asset_name}."
+            mv -f "$tmp_asset" "$bin_path"
+            chmod +x "$bin_path"
+            echo "Installed prebuilt Polyglot CLI ${tag} from GitHub Releases."
+        else
+            rm -f "$tmp_asset"
+            echo "Prebuilt GitHub Release asset ${asset_name} not available yet; falling back to crates.io."
         fi
     fi
 
-    mv -f "${install_dir}/${asset_name}" "$bin_path"
-    chmod +x "$bin_path"
-else
-    echo "Reusing cached Polyglot CLI ${tag} at ${bin_path}."
+    # Fallback: compile and install from crates.io (cached by actions/cache for subsequent runs).
+    if [[ ! -x "$bin_path" ]]; then
+        if ! command -v cargo >/dev/null 2>&1; then
+            echo "::error::cargo is required to install ${CRATE_NAME} from crates.io but was not found on PATH." >&2
+            exit 1
+        fi
+        echo "Installing ${CRATE_NAME} ${tag} from crates.io..."
+        cargo install "$CRATE_NAME" --version "$version" --locked --root "$install_dir"
+    fi
 fi
 
 if [[ -n "${GITHUB_PATH:-}" ]]; then
-    printf '%s\n' "$install_dir" >> "$GITHUB_PATH"
+    printf '%s\n' "$bin_dir" >> "$GITHUB_PATH"
 fi
 
 if [[ -n "${GITHUB_OUTPUT:-}" ]]; then

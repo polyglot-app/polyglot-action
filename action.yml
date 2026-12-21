@@ -7,7 +7,7 @@ branding:
 
 inputs:
   version:
-    description: "Polyglot release version to download (e.g. '0.4.0', 'v0.4.0', or 'latest')"
+    description: "Polyglot CLI crate version to install from crates.io (e.g. '0.8.0', 'v0.8.0', or 'latest')"
     required: false
     default: "latest"
   working-directory:
@@ -27,7 +27,7 @@ inputs:
     required: false
     default: "false"
   token:
-    description: "GitHub token used to resolve the latest release tag (avoids API rate limits)"
+    description: "Deprecated: no longer needed when installing from crates.io (kept for backwards compatibility)"
     required: false
     default: "${{ github.token }}"
 
@@ -42,13 +42,52 @@ outputs:
 runs:
   using: "composite"
   steps:
-    - id: run
+    - id: resolve
       shell: bash
       env:
         INPUT_VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        CRATE_NAME="${POLYGLOT_CRATE_NAME:-polyglot-cli}"
+        requested_version="${INPUT_VERSION:-latest}"
+        requested_version="$(printf '%s' "$requested_version" | tr -d '[:space:]')"
+
+        if [[ -z "$requested_version" || "$requested_version" == "latest" ]]; then
+            api_url="https://crates.io/api/v1/crates/${CRATE_NAME}"
+            crate_json="$(curl -fsSL -H "User-Agent: polyglot-action (https://github.com/polyglot-app/polyglot-action)" "$api_url")"
+            if command -v jq >/dev/null 2>&1; then
+                version="$(printf '%s\n' "$crate_json" | jq -r '.crate.max_stable_version // .crate.max_version // .crate.newest_version // empty')"
+            else
+                version="$(printf '%s\n' "$crate_json" | sed -nE 's/.*"max_stable_version"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' | head -n 1)"
+                if [[ -z "$version" ]]; then
+                    version="$(printf '%s\n' "$crate_json" | sed -nE 's/.*"max_version"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' | head -n 1)"
+                fi
+            fi
+            if [[ -z "$version" ]]; then
+                echo "::error::Failed to resolve latest ${CRATE_NAME} version from ${api_url}" >&2
+                exit 1
+            fi
+        else
+            version="${requested_version#v}"
+        fi
+
+        install_dir="${RUNNER_TEMP:-/tmp}/polyglot-cli-${version}"
+        printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+        printf 'install-dir=%s\n' "$install_dir" >> "$GITHUB_OUTPUT"
+
+    - id: cache
+      uses: actions/cache@v4
+      with:
+        path: ${{ steps.resolve.outputs.install-dir }}/bin
+        key: polyglot-cli-${{ runner.os }}-${{ runner.arch }}-${{ steps.resolve.outputs.version }}
+
+    - id: run
+      shell: bash
+      env:
+        INPUT_VERSION: ${{ steps.resolve.outputs.version }}
+        INPUT_INSTALL_DIR: ${{ steps.resolve.outputs.install-dir }}
         INPUT_WORKING_DIRECTORY: ${{ inputs.working-directory }}
         INPUT_COMMAND: ${{ inputs.command }}
         INPUT_TARGET: ${{ inputs.target }}
         INPUT_STRICT: ${{ inputs.strict }}
-        INPUT_TOKEN: ${{ inputs.token }}
       run: "${{ github.action_path }}/scripts/run.sh"
