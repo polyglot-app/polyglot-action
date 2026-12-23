@@ -15,7 +15,7 @@ inputs:
     required: false
     default: "."
   command:
-    description: "CLI command to run: 'build', 'check', or 'none' (install CLI on PATH only)"
+    description: "CLI command to run: 'build', 'check', 'archive export', 'archive import', or 'none' (install CLI on PATH only)"
     required: false
     default: "build"
   target:
@@ -24,6 +24,18 @@ inputs:
     default: ""
   strict:
     description: "Fail if any compiler warning is emitted (--strict)"
+    required: false
+    default: "false"
+  output:
+    description: "Output path for 'archive export' (destination .zip file) or 'archive import' (destination directory)"
+    required: false
+    default: ""
+  archive:
+    description: "Path to the .zip archive to import (required when command is 'archive import')"
+    required: false
+    default: ""
+  force:
+    description: "Overwrite destination directory if non-empty when running 'archive import' (--force)"
     required: false
     default: "false"
   token:
@@ -90,4 +102,7 @@ runs:
         INPUT_COMMAND: ${{ inputs.command }}
         INPUT_TARGET: ${{ inputs.target }}
         INPUT_STRICT: ${{ inputs.strict }}
+        INPUT_OUTPUT: ${{ inputs.output }}
+        INPUT_ARCHIVE: ${{ inputs.archive }}
+        INPUT_FORCE: ${{ inputs.force }}
       run: "${{ github.action_path }}/scripts/run.sh"

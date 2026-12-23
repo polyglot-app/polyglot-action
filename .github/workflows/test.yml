@@ -69,6 +69,28 @@ jobs:
             /tmp/p1
             /tmp/p2
 
+      - name: Run polyglot-action (archive export)
+        uses: ./
+        with:
+          command: archive export
+          working-directory: /tmp/p1
+          output: /tmp/p1-archive.zip
+
+      - name: Run polyglot-action (archive import)
+        uses: ./
+        with:
+          command: archive import
+          archive: /tmp/p1-archive.zip
+          output: /tmp/p1-imported
+
+      - name: Run polyglot-action (archive import with force overwrite)
+        uses: ./
+        with:
+          command: archive import
+          archive: /tmp/p1-archive.zip
+          output: /tmp/p1-imported
+          force: true
+
       - name: Verify outputs and PATH
         run: |
           echo "Resolved version: ${{ steps.build.outputs.version }}"
@@ -78,3 +100,6 @@ jobs:
           polyglot --version
           test -f /tmp/p1/build/json/en.json
           test -f /tmp/p2/build/json/en.json
+          test -f /tmp/p1-archive.zip
+          test -f /tmp/p1-imported/polyglot.toml
+          test -f /tmp/p1-imported/locales/en/main.mf2

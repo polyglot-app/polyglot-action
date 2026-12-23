@@ -91,7 +91,7 @@ fi
 
 "$bin_path" --version
 
-command_name="${INPUT_COMMAND:-build}"
+command_name="$(printf '%s' "${INPUT_COMMAND:-build}" | tr -s '[:space:]' ' ' | sed -E 's/^ //; s/ $//')"
 case "$command_name" in
     none)
         echo "Skipping CLI execution (command: none)."
@@ -99,8 +99,58 @@ case "$command_name" in
         ;;
     build|check)
         ;;
+    "archive export")
+        output_path="$(printf '%s' "${INPUT_OUTPUT:-}" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')"
+        if [[ -z "$output_path" ]]; then
+            echo "::error::Input 'output' is required when command is 'archive export'." >&2
+            exit 1
+        fi
+
+        dirs_raw="${INPUT_WORKING_DIRECTORY:-.}"
+        export_dir=""
+        dir_count=0
+        while IFS= read -r raw_dir || [[ -n "$raw_dir" ]]; do
+            dir="$(printf '%s' "$raw_dir" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')"
+            [[ -z "$dir" ]] && continue
+            export_dir="$dir"
+            dir_count=$((dir_count + 1))
+        done <<< "$dirs_raw"
+
+        if [[ "$dir_count" -gt 1 ]]; then
+            echo "::error::Command 'archive export' only supports a single working-directory." >&2
+            exit 1
+        fi
+        if [[ "$dir_count" -eq 0 ]]; then
+            export_dir="."
+        fi
+
+        echo "==> polyglot archive export --config ${export_dir} --output ${output_path}"
+        "$bin_path" archive export --config "$export_dir" --output "$output_path"
+        exit 0
+        ;;
+    "archive import")
+        archive_path="$(printf '%s' "${INPUT_ARCHIVE:-}" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')"
+        output_path="$(printf '%s' "${INPUT_OUTPUT:-}" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')"
+        if [[ -z "$archive_path" ]]; then
+            echo "::error::Input 'archive' is required when command is 'archive import'." >&2
+            exit 1
+        fi
+        if [[ -z "$output_path" ]]; then
+            echo "::error::Input 'output' is required when command is 'archive import'." >&2
+            exit 1
+        fi
+
+        import_args=(--output "$output_path")
+        if [[ "${INPUT_FORCE:-false}" == "true" ]]; then
+            import_args+=(--force)
+        fi
+
+        echo "==> polyglot archive import ${archive_path} ${import_args[*]}"
+        "$bin_path" archive import "$archive_path" "${import_args[@]}"
+        exit 0
+        ;;
     *)
-        echo "::error::Unsupported command '${command_name}'. Expected 'build', 'check', or 'none'." >&2
+        echo "::error::Unsupported command '${command_name}'. Expected 'build', 'check', 'archive export', 'archive import', or 'none'." >&2
         exit 1
         ;;
 esac
